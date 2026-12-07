@@ -1,0 +1,44 @@
+QWidget {
+    background: #171b1f;
+    color: #e6ece9;
+}
+QLabel { background: transparent; }
+QLabel[muted="true"] { color: #aab7b1; }
+QFrame#sidebar {
+    background: #20252a;
+    border-right: 1px solid #30383d;
+}
+QFrame#card {
+    background: #20252a;
+    border: 1px solid #30383d;
+    border-radius: 8px;
+}
+QLabel#heading { font-size: 25px; font-weight: 600; }
+QLabel#metricValue { font-size: 20px; font-weight: 600; color: #69e3b4; }
+QPushButton {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 6px;
+    min-height: 25px;
+    text-align: left;
+}
+QPushButton:hover { background: #2a3436; }
+QPushButton:checked { background: #203c34; color: #8bf0c9; }
+QPushButton:focus, QLineEdit:focus, QTableView:focus { border-color: #69e3b4; }
+QLineEdit, QTableView {
+    background: #20252a;
+    border: 1px solid #39434a;
+    border-radius: 5px;
+    selection-background-color: #275348;
+    selection-color: #ffffff;
+}
+QLineEdit { padding: 8px 10px; }
+QTableView { alternate-background-color: #252c31; gridline-color: #30383d; }
+QHeaderView::section {
+    background: #2a3238;
+    color: #e6ece9;
+    padding: 7px;
+    border: 0;
+    border-bottom: 1px solid #39434a;
+}
