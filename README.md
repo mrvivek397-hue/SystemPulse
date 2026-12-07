@@ -2,7 +2,13 @@
 
 SystemPulse is a Windows desktop app for monitoring your computer in real time. It reads local system counters without changing system settings or requiring administrator privileges.
 
-## Install and launch on Windows
+## Install or run on Windows
+
+Use the SystemPulse setup EXE for a per-user installation, or extract the portable ZIP and open `SystemPulse.exe` with its `_internal` folder intact. Both forms include Python and Qt. For release candidates, download the artifact from the matching [Windows release packages workflow](https://github.com/mrvivek397-hue/SystemPulse/actions/workflows/windows-release.yml).
+
+[Build, checksum, and test the Windows installer](docs/windows-release.md)
+
+## Run from source
 
 Install [Python 3.12](https://www.python.org/downloads/windows/) with the Python launcher. Open PowerShell in the SystemPulse repository directory and run:
 
@@ -62,7 +68,7 @@ On first launch, create and confirm a SystemPulse passphrase of 12–128 charact
 
 Sign-in works offline. SystemPulse stores a randomly salted scrypt verifier in a SQLite file named `credentials.sqlite3` in its per-user local application data folder. It does not store the original passphrase or use accounts, access tokens, or server requests. Repeated incorrect attempts cause a short wait in the current sign-in window.
 
-The sign-in screen protects access through the app interface. Anyone who can modify files under the same Windows profile can reset it. If you forget the passphrase, close SystemPulse and rename its `credentials.sqlite3` file in the app's local data folder (typically `%LOCALAPPDATA%\SystemPulse\SystemPulse`). The next launch will let you create a new passphrase.
+The sign-in screen protects access through the app interface. Anyone who can modify files under the same Windows profile can reset it. If you forget the passphrase, close SystemPulse and rename its `credentials.sqlite3` file in the same local data folder as your preferences (typically `%LOCALAPPDATA%\SystemPulse\SystemPulse`). The next launch will let you create a new passphrase.
 
 After sign-in, the background worker calls the operating system through psutil and the Windows power-status API, then passes the readings to the window through Qt signals. The app keeps a short graph history in memory and sends no telemetry.
 

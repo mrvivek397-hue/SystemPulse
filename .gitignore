@@ -225,3 +225,7 @@ __marimo__/
 # SystemPulse local sign-in database and SQLite sidecars
 credentials.sqlite3
 credentials.sqlite3-*
+
+# Local Windows build, packaged app and release outputs
+/.venv-build/
+/release/

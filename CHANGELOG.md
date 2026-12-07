@@ -10,3 +10,5 @@
 - Preserved offline sign-in and read-only local monitoring.
 - Fixed clipped text and chart controls at larger font sizes, improved contrast over the amber glow, and paused chart redraws while Overview is hidden.
 - Prevented false network spikes when adapters change, and retained known Windows charging state when percentage is unavailable.
+- Added a standalone Windows x64 portable ZIP, a per-user Inno Setup installer, executable version metadata, and a Windows CI job that builds, tests, and checksums both packages.
+- Moved preferences into local application data beside the existing sign-in database and preserved settings from earlier builds.

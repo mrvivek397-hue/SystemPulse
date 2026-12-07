@@ -1,0 +1,16 @@
+SystemPulse is available under the MIT license in the bundled LICENSE file.
+Source: https://github.com/mrvivek397-hue/SystemPulse
+
+Qt for Python (PySide6 and Shiboken) and Qt libraries are dynamically loaded.
+The LGPL-3.0 and GPL-3.0 license texts are provided here. Qt components can be
+replaced with compatible versions in the unpacked _internal directory.
+Qt for Python source: https://code.qt.io/cgit/pyside/pyside-setup.git/
+Qt library source: https://download.qt.io/official_releases/qt/
+The Qt version of these libraries is recorded in the bundle by the build.
+
+CPython is distributed under the included Python Software Foundation license.
+The included package notices cover NumPy, psutil, PyQtGraph and Colorama.
+PyInstaller's bootloader is distributed under its GPL license with a bootloader
+exception: https://pyinstaller.org/en/stable/license.html
+
+Manrope, Inter, and the Lucide icons are bundled with their licenses in assets.
