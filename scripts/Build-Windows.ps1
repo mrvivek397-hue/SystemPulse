@@ -19,23 +19,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $environment = Join-Path $root '.venv-build'
 $python = Join-Path $environment 'Scripts\python.exe'
 $release = Join-Path $root 'release'
+$buildVersion = Join-Path $PSScriptRoot 'build-version.py'
 
 if (-not $InnoCompiler) {
-    $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    if ($compiler) {
-        $InnoCompiler = $compiler.Source
-    }
-    else {
-        foreach ($parent in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, "$env:LOCALAPPDATA\Programs")) {
-            if ($parent) {
-                $candidate = Join-Path $parent 'Inno Setup 6\ISCC.exe'
-                if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-                    $InnoCompiler = $candidate
-                    break
-                }
-            }
-        }
-    }
+    $InnoCompiler = Find-InnoCompiler
 }
 if (-not $InnoCompiler -or -not (Test-Path -LiteralPath $InnoCompiler -PathType Leaf)) {
     throw 'Inno Setup 6 was not found. Install it, or provide its ISCC.exe path with -InnoCompiler.'
@@ -50,7 +37,7 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
         Invoke-Checked 'py' @('-3.12', '-m', 'venv', $environment)
     }
 }
-Invoke-Checked $python @('-c', "import platform,struct,sys; sys.exit(0 if sys.version_info[:2] == (3, 12) and struct.calcsize('P') == 8 and platform.machine().upper() in ('AMD64','X86_64') else 'Use x64 Python 3.12')")
+Invoke-Checked $python @($buildVersion, 'check-python')
 $previousPlatform = $env:QT_QPA_PLATFORM
 $work = Join-Path ([IO.Path]::GetTempPath()) ("systempulse-build-" + [guid]::NewGuid())
 
@@ -61,7 +48,7 @@ try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     Invoke-Checked $python @('-m', 'pytest', '-q')
 
-    $version = & $python -c 'from core.version import VERSION; print(VERSION)'
+    $version = & $python $buildVersion app-version
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') {
         throw 'The application version could not be read.'
     }
@@ -71,8 +58,8 @@ try {
     Invoke-Checked $python @('-m', 'PyInstaller', '--clean', '--noconfirm', '--distpath', $dist,
                             '--workpath', (Join-Path $work 'build'), 'packaging\SystemPulse.spec')
     $app = Join-Path $dist 'SystemPulse'
-    $runtimeVersion = & $python -c 'import platform, PySide6; from PySide6.QtCore import qVersion; print("Python " + platform.python_version() + "; PySide6 " + PySide6.__version__ + "; Qt " + qVersion())'
-    if ($LASTEXITCODE -ne 0) { throw 'Could not record runtime version information.' }
+    $runtimeVersion = & $python $buildVersion runtime-versions
+    if ($LASTEXITCODE -ne 0 -or -not $runtimeVersion) { throw 'Could not record runtime version information.' }
     Set-Content -LiteralPath (Join-Path $app '_internal\licenses\Runtime-Versions.txt') -Value $runtimeVersion -Encoding ASCII
 
     $portableName = "SystemPulse-Portable-v$version.zip"

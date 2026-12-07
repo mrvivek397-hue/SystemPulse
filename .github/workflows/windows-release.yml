@@ -21,20 +21,43 @@ jobs:
           python-version: '3.12'
           architecture: x64
       - name: Locate Inno Setup
-        shell: pwsh
+        shell: powershell
         run: |
-          $candidate = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (-not (Test-Path -LiteralPath $candidate)) {
+          . ./scripts/Release-Checks.ps1
+          if (-not (Find-InnoCompiler)) {
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
           }
-      - name: Build, test, and package
-        shell: pwsh
-        run: ./scripts/Build-Windows.ps1 -PythonExecutable (Get-Command python).Source
-      - name: Check installation and uninstall
-        shell: pwsh
+      - name: Check per-user Inno Setup discovery
+        shell: powershell
         run: |
-          $version = python -c 'from core.version import VERSION; print(VERSION)'
+          . ./scripts/Release-Checks.ps1
+          $original = $env:LOCALAPPDATA
+          $probeRoot = Join-Path $env:RUNNER_TEMP 'SystemPulse Inno discovery'
+          try {
+            $env:LOCALAPPDATA = $probeRoot
+            $compilerDir = Join-Path $probeRoot 'Programs\Inno Setup 6'
+            New-Item -Path $compilerDir -ItemType Directory -Force | Out-Null
+            $expected = Join-Path $compilerDir 'ISCC.exe'
+            New-Item -Path $expected -ItemType File -Force | Out-Null
+            if ((Find-InnoCompiler) -ne $expected) { throw 'Per-user Inno Setup was not found.' }
+          }
+          finally {
+            $env:LOCALAPPDATA = $original
+            Remove-Item -LiteralPath $probeRoot -Recurse -Force
+          }
+      - name: Build, test, and package
+        shell: powershell
+        run: |
+          Write-Host "PowerShell $($PSVersionTable.PSVersion)"
+          if ($PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSVersion.Minor -ne 1) {
+            throw 'The release build must be verified under Windows PowerShell 5.1.'
+          }
+          ./scripts/Build-Windows.ps1 -PythonExecutable (Get-Command python).Source
+      - name: Check installation and uninstall
+        shell: powershell
+        run: |
+          $version = python ./scripts/build-version.py app-version
           if ($LASTEXITCODE -ne 0) { throw 'Version lookup failed.' }
           ./scripts/Test-WindowsInstaller.ps1 -Version $version
       - name: Upload release candidates

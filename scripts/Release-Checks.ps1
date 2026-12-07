@@ -1,4 +1,28 @@
 # Shared checks for the frozen executable and the installed copy.
+function Find-InnoCompiler {
+    $installPath = 'Inno Setup 6\ISCC.exe'
+    if ($env:LOCALAPPDATA) {
+        $perUser = Join-Path $env:LOCALAPPDATA "Programs\$installPath"
+        if (Test-Path -LiteralPath $perUser -PathType Leaf) {
+            return $perUser
+        }
+    }
+
+    $compiler = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($compiler) {
+        return $compiler.Source
+    }
+    foreach ($parent in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        if ($parent) {
+            $path = Join-Path $parent $installPath
+            if (Test-Path -LiteralPath $path -PathType Leaf) {
+                return $path
+            }
+        }
+    }
+}
+
 function Start-CheckedProcess {
     param(
         [Parameter(Mandatory)][string]$Program,

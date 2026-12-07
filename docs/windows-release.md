@@ -19,7 +19,7 @@ The installer and portable ZIP include the app, its Python runtime, Qt, and its 
    - `SystemPulse-Portable-v1.2.0.zip`
    - `SHA256SUMS.txt`
 
-4. If the script cannot find Inno Setup, replace the path below with the actual location of `ISCC.exe`:
+4. The build automatically checks per-user Inno Setup installations under `%LOCALAPPDATA%\Programs\Inno Setup 6`, as well as system installations and your PATH. For a custom location, pass the full path to `ISCC.exe`:
 
    ```powershell
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-Windows.ps1 -InnoCompiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
