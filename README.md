@@ -22,7 +22,17 @@ The first command makes a private Python environment for this project. The secon
 - **Storage** shows used space, capacity, and filesystem for local volumes. The dashboard card totals the volumes the app can read.
 - **System** shows the computer name, operating system, architecture, processor, logical processor count, and memory capacity.
 
-Upload and download rates come from changes in the system's network byte counters, so they describe traffic rather than the connection's maximum speed. The first reading establishes a baseline. Missing data appears as **Unavailable**, and missing graph readings leave gaps. On Windows, the app checks the system power-status API if psutil cannot report a valid battery percentage. A desktop without a system battery, a device with unsupported battery reporting, or some virtual machines can still show **Unavailable**. If a laptop shows this, check whether Windows itself displays a battery percentage.
+Upload and download rates come from changes in the system's network byte counters, so they describe traffic rather than the connection's maximum speed. The first reading establishes a baseline. If an adapter appears, disappears, or resets its counters, the chart leaves a gap until it has two comparable readings.
+
+### Battery status on Windows
+
+SystemPulse reads the percentage from Windows' [GetSystemPowerStatus](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-getsystempowerstatus). When that API doesn't provide all the battery details, SystemPulse checks [SystemBatteryState](https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-system_battery_state) for battery presence, AC power, and charging. A known charging state can appear alongside an unavailable percentage. A desktop without a battery or a device with unsupported battery reporting can show **Unavailable**.
+
+If Windows Settings shows a battery percentage but SystemPulse does not, this PowerShell command checks a separate Windows battery provider. It prints only battery percentage and status:
+
+```powershell
+Get-CimInstance -ClassName Win32_Battery | Select-Object EstimatedChargeRemaining, BatteryStatus
+```
 
 ## Settings
 

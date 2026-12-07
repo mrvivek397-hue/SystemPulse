@@ -42,6 +42,7 @@ QPushButton:checked {
     color: #1C2733;
 }
 QWidget#sidebar QPushButton:checked { background-color: #F6B17E; border-color: #F2AB78; }
+QWidget#sidebar QPushButton:focus { border-color: #A65336; }
 QPushButton:focus, QLineEdit:focus, QTableView:focus, QComboBox:focus { border-color: #C47750; }
 QLineEdit, QTableView, QComboBox, QComboBox QAbstractItemView {
     background-color: @surface;

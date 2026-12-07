@@ -272,7 +272,9 @@ class MainWindow(QMainWindow):
         self.appearance_button.setToolTip(action)
         self.appearance_button.setAccessibleName(action)
         self.dashboard.reflow()
-        self.dashboard.refresh_plot()
+        self.dashboard.chart.reflow()
+        if self.dashboard.isVisible():
+            self.dashboard.refresh_plot()
         self.refresh_metric_page()
 
     def toggle_theme(self):

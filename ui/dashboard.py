@@ -142,7 +142,8 @@ class SystemSummary(GlassPanel):
                 status = "Charging"
             elif battery.charging is False and battery.plugged_in:
                 status = "Plugged in · not charging"
-            self.battery.setText(f"{battery.percent:.0f}% · {status}")
+            percentage = "Percentage unavailable" if battery.percent is None else f"{battery.percent:.0f}%"
+            self.battery.setText(f"{percentage} · {status}")
         sent, received = sample.network or (None, None)
         self.download.setText(rate(received, units))
         self.upload.setText(rate(sent, units))
@@ -164,12 +165,17 @@ class ChartPanel(GlassPanel):
 
         self.header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.header.addWidget(label("System Activity", name="sectionTitle"), 1)
-        controls = QHBoxLayout()
-        controls.setSpacing(4)
-        self.views = self.add_choices(controls, (("CPU && memory", 0), ("Network", 1)), self.change_view)
-        controls.addStretch(1)
-        self.ranges = self.add_choices(controls, (("60 seconds", 60), ("5 minutes", 300)), self.change_range)
-        self.header.addLayout(controls)
+        self.controls = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.controls.setSpacing(4)
+        views = QHBoxLayout()
+        self.views = self.add_choices(views, (("CPU && memory", 0), ("Network", 1)), self.change_view)
+        views.addStretch()
+        self.controls.addLayout(views)
+        ranges = QHBoxLayout()
+        self.ranges = self.add_choices(ranges, (("60 seconds", 60), ("5 minutes", 300)), self.change_range)
+        ranges.addStretch()
+        self.controls.addLayout(ranges)
+        self.header.addLayout(self.controls)
         layout.addLayout(self.header)
 
         self.plot_pages = QStackedWidget()
@@ -209,9 +215,16 @@ class ChartPanel(GlassPanel):
                           f'<span style="color:{CRITICAL}">—</span> 90% critical'])
         self.legend.setText("&nbsp;&nbsp;&nbsp; ".join(items))
 
-    def resizeEvent(self, event):
-        self.header.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < 665
+    def reflow(self):
+        row_width = sum(button.sizeHint().width() for group in (self.views, self.ranges)
+                        for button in group.buttons()) + 56
+        self.header.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < row_width + 195
                                  else QBoxLayout.Direction.LeftToRight)
+        self.controls.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < row_width
+                                   else QBoxLayout.Direction.LeftToRight)
+
+    def resizeEvent(self, event):
+        self.reflow()
         super().resizeEvent(event)
 
     def set_appearance(self, glass, light):
@@ -323,6 +336,11 @@ class Dashboard(QWidget):
         for key, value in readings.items():
             self.histories[key].append(sample.timestamp, value)
         self.render_metrics()
+        if self.isVisible():
+            self.refresh_plot()
+
+    def showEvent(self, event):
+        super().showEvent(event)
         self.refresh_plot()
 
     def render_metrics(self):

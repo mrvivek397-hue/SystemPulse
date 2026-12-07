@@ -73,12 +73,12 @@ def apply_theme(app, light=False, font_size=14):
     app.setWindowIcon(QIcon(str(ASSETS / "systempulse.ico")))
     stylesheet = (ASSETS / "amber.qss").read_text(encoding="utf-8")
     tokens = {
-        "@text": NAVY if light else IVORY, "@muted": "#554A41" if light else SECONDARY,
+        "@text": NAVY if light else IVORY, "@muted": "#554A41" if light else BEIGE,
         "@surface": "#FAF2E8" if light else SLATE, "@tableAlt": "#F2E7DB" if light else ELEVATED,
         "@border": "#C8AC97" if light else "#52606A",
         "@selection": "#EBC6A7" if light else "#774F38", "@selectedText": DEEP if light else IVORY,
         "@heading": heading, "@feedback": TERRACOTTA if light else AMBER,
-        "@baseSize": font_size, "@smallSize": font_size - 1, "@brandSize": font_size + 6,
+        "@baseSize": font_size, "@smallSize": font_size - 1, "@brandSize": 20,
         "@heroSize": 48 + (font_size - 14), "@compactSize": 42 + (font_size - 14),
         "@pageSize": 28 + (font_size - 14), "@sectionSize": font_size + 5,
         "@metricSize": 30 + (font_size - 14), "@summarySize": font_size + 8,
@@ -179,14 +179,14 @@ class GlassPanel(QWidget):
             surface = QLinearGradient(0, 0, self.width() * .25, box.height())
             colors = (("#FAF0E6", 1), ("#F1CDB2", 1)) if self.feature else (
                 (("#FFFFFF", .91), ("#FFF5E9", .87)) if self.light else
-                ((ELEVATED, .75), (SLATE, .74))
+                ((ELEVATED, .81), (SLATE, .84))
             )
             for position, (color, alpha) in zip((0, 1), colors):
                 surface.setColorAt(position, rgba(color, alpha))
             painter.fillPath(path, surface)
             if self.feature or self.property("warmPanel"):
                 glow = QRadialGradient(self.width()*.17, box.height()*1.12, max(box.height(), self.width()*.65))
-                glow.setColorAt(0, rgba(ORANGE, .65 if self.feature else .37))
+                glow.setColorAt(0, rgba(ORANGE, .65 if self.feature else .23))
                 glow.setColorAt(1, rgba(TERRACOTTA, 0))
                 painter.fillPath(path, glow)
         painter.strokePath(path, QPen(rgba(COPPER if self.light or self.feature else IVORY, .28), 1))

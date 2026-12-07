@@ -25,7 +25,7 @@ class Memory:
 
 @dataclass(frozen=True)
 class Battery:
-    percent: float
+    percent: float | None
     plugged_in: bool | None
     charging: bool | None = None
 
@@ -61,14 +61,20 @@ class NetworkRates:
 
     def update(self, timestamp, counters):
         previous = self.previous
-        self.previous = (timestamp, *counters) if counters is not None else None
+        self.previous = (timestamp, counters) if counters else None
         if previous is None or self.previous is None:
             return None
-        elapsed = timestamp - previous[0]
-        uploaded = counters[0] - previous[1]
-        downloaded = counters[1] - previous[2]
-        if elapsed <= 0 or uploaded < 0 or downloaded < 0:
+        previous_time, previous_counters = previous
+        elapsed = timestamp - previous_time
+        if elapsed <= 0 or previous_counters.keys() != counters.keys():
             return None
+        uploaded = downloaded = 0
+        for name, (sent, received) in counters.items():
+            last_sent, last_received = previous_counters[name]
+            if sent < last_sent or received < last_received:
+                return None
+            uploaded += sent - last_sent
+            downloaded += received - last_received
         return uploaded / elapsed, downloaded / elapsed
 
 
@@ -93,25 +99,63 @@ def windows_power_status():
     return status
 
 
+def windows_battery_state():
+    """Read battery presence and charging even when no percentage is available."""
+    if sys.platform != "win32":
+        return None
+
+    class SystemBatteryState(ctypes.Structure):
+        _fields_ = [
+            ("ac_online", ctypes.c_ubyte),
+            ("battery_present", ctypes.c_ubyte),
+            ("charging", ctypes.c_ubyte),
+            ("discharging", ctypes.c_ubyte),
+            ("reserved", ctypes.c_ubyte * 4),
+            ("max_capacity", ctypes.c_uint32),
+            ("remaining_capacity", ctypes.c_uint32),
+            ("rate", ctypes.c_int32),
+            ("estimated_time", ctypes.c_uint32),
+            ("default_alert_1", ctypes.c_uint32),
+            ("default_alert_2", ctypes.c_uint32),
+        ]
+
+    # POWER_INFORMATION_LEVEL.SystemBatteryState is 5. STATUS_SUCCESS is 0.
+    state = SystemBatteryState()
+    query = ctypes.windll.powrprof.CallNtPowerInformation
+    if query(5, None, 0, ctypes.byref(state), ctypes.sizeof(state)) != 0:
+        return None
+    return state
+
+
 def read_battery():
+    native = read(windows_power_status)
+    percent = plugged = charging = None
+    if native is not None:
+        flags = native.battery_flag
+        if flags != 255 and flags & 128:
+            return None
+        if 0 <= native.battery_life_percent <= 100:
+            percent = native.battery_life_percent
+        plugged = {0: False, 1: True}.get(native.ac_line_status)
+        charging = None if flags == 255 else bool(flags & 8)
+        if percent is not None and plugged is not None and charging is not None:
+            return Battery(percent, plugged, charging)
+
+    state = read(windows_battery_state)
+    if state is not None and state.battery_present:
+        # MaxCapacity describes the battery when new, so don't derive a percentage from it.
+        return Battery(percent, bool(state.ac_online) if plugged is None else plugged,
+                       bool(state.charging) if charging is None else charging)
+    if native is not None:
+        return Battery(percent, plugged, charging) if percent is not None or flags != 255 else None
+    if state is not None:
+        return None
+
     sensor = getattr(psutil, "sensors_battery", None)
     battery = read(sensor) if sensor else None
-    native = read(windows_power_status)
-    valid = battery is not None and 0 <= battery.percent <= 100
-    if native is None:
-        return Battery(battery.percent, battery.power_plugged) if valid else None
-
-    flags = native.battery_flag
-    if flags != 255 and flags & 128:  # Windows explicitly reported no system battery.
-        return None
-    percent = battery.percent if valid else native.battery_life_percent
-    if not 0 <= percent <= 100:  # 255 means the percentage is unknown.
-        return None
-    plugged = {0: False, 1: True}.get(native.ac_line_status)
-    if plugged is None and valid:
-        plugged = battery.power_plugged
-    charging = None if flags == 255 else bool(flags & 8)
-    return Battery(percent, plugged, charging)
+    if battery is not None and 0 <= battery.percent <= 100:
+        return Battery(battery.percent, battery.power_plugged)
+    return None
 
 
 class SystemMonitor:
@@ -125,9 +169,10 @@ class SystemMonitor:
         cpu_ready = self.cpu_ready
         self.cpu_ready = cpu is not None
         memory = read(psutil.virtual_memory)
-        network = read(psutil.net_io_counters, nowrap=False)
+        network = read(psutil.net_io_counters, pernic=True, nowrap=False)
         timestamp = time.monotonic()
-        counters = None if network is None else (network.bytes_sent, network.bytes_recv)
+        counters = {name: (network_io.bytes_sent, network_io.bytes_recv)
+                    for name, network_io in (network or {}).items()}
         uptime = None if self.boot_time is None else max(0, int(time.time() - self.boot_time))
         return Snapshot(
             timestamp=timestamp,

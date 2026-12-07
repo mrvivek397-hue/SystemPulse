@@ -136,3 +136,23 @@ def test_chart_hover_returns_actual_readings_without_interpolation(app):
     assert plot.readings_at(-1.8) == (-2, [("CPU", 20), ("Memory", None)])
     assert plot.readings_at(-.2) == (0, [("CPU", 90), ("Memory", 50)])
     plot.close()
+
+
+
+def test_largest_font_near_compact_breakpoint_has_room_for_brand_and_chart_buttons(app, tmp_path):
+    settings = QSettings(str(tmp_path / "large-text.ini"), QSettings.Format.IniFormat)
+    settings.setValue("appearance/fontSize", 18)
+    settings.setValue("appearance/reducedMotion", True)
+    window = MainWindow(settings)
+    window.resize(770, 530)
+    window.show()
+    try:
+        QTest.qWait(100)
+        assert window.brand.width() >= window.brand.minimumSizeHint().width()
+        chart = window.dashboard.chart
+        for button in chart.views.buttons() + chart.ranges.buttons():
+            assert button.width() >= button.minimumSizeHint().width()
+    finally:
+        window.close()
+        assert window.worker.wait(8000)
+        app.processEvents()

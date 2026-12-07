@@ -8,3 +8,5 @@
 - Standardized byte conversions across cards, tables, system information and charts.
 - Added a Windows battery-status fallback and updated the waveform branding and taskbar icon.
 - Preserved offline sign-in and read-only local monitoring.
+- Fixed clipped text and chart controls at larger font sizes, improved contrast over the amber glow, and paused chart redraws while Overview is hidden.
+- Prevented false network spikes when adapters change, and retained known Windows charging state when percentage is unavailable.
