@@ -53,17 +53,17 @@ def test_window_receives_live_samples_and_shuts_down(app, tmp_path):
         assert dashboard.histories["memory"].samples
         assert window.processes.model.rowCount() > 0
         assert "Operating system" in window.system.details.text()
-        assert dashboard.hero.text() == "Your system, in real time."
+        assert dashboard.hero.accessibleName() == "Your system, in real time."
 
         window.collapse_button.click()
         QTest.qWait(window.sidebar_animation.duration() + 50)
         assert window.sidebar.width() == COLLAPSED_WIDTH
-        window.nav_group.button(1).click()
+        window.nav_group.button(5).click()
         assert window.pages.currentWidget() is window.processes
         window.collapse_button.click()
         QTest.qWait(window.sidebar_animation.duration() + 50)
         assert window.sidebar.width() == EXPANDED_WIDTH
-        assert window.nav_group.button(1).text() == "Processes"
+        assert window.nav_group.button(5).text() == "Processes"
 
         window.nav_group.button(0).click()
         dashboard.chart.ranges.button(300).click()
@@ -73,17 +73,37 @@ def test_window_receives_live_samples_and_shuts_down(app, tmp_path):
         assert dashboard.chart.network_plot.series == NETWORK_SERIES
         assert dashboard.chart.network_plot.getPlotItem().viewRange()[0] == [-300, 0]
 
-        window.glass_action.setChecked(False)
+        window.settings_page.glass_control.setChecked(False)
         assert not window.background.glass
         assert all(not panel.glass for panel in window.findChildren(GlassPanel))
         assert settings.value("appearance/glass", type=bool) is False
-        window.motion_action.setChecked(True)
+        window.settings_page.animation_control.setChecked(False)
         assert settings.value("appearance/reducedMotion", type=bool) is True
+        window.nav_group.button(7).click()
+        assert window.pages.currentWidget() is window.settings_page
+        window.appearance_button.click()
+        assert window.light and settings.value("appearance/light", type=bool)
+        controls = window.settings_page
+        controls.units.setCurrentIndex(controls.units.findData("binary"))
+        assert window.processes.model.units == "binary"
+        assert window.dashboard.chart.network_plot.units == "binary"
+        assert window.dashboard.chart.network_plot.getPlotItem().getAxis("left").tickStrings([1024], 1, 1) == ["1.0 KiB/s"]
+        controls.font_size.setCurrentIndex(controls.font_size.findData(18))
+        assert settings.value("appearance/fontSize", type=int) == 18
+        controls.interval.setCurrentIndex(controls.interval.findData(0.5))
+        assert window.worker.interval == 0.5
+        assert settings.value("monitoring/interval", type=float) == 0.5
+        window.nav_group.button(0).click()
         window.resize(650, 515)
         app.processEvents()
         assert window.sidebar.width() == COLLAPSED_WIDTH
         assert dashboard.layout_mode == (True, True)
         assert window.dashboard_scroll.verticalScrollBar().maximum() > 0
+        for index, page in ((1, window.processor), (2, window.memory), (3, window.storage),
+                            (4, window.network), (5, window.processes), (6, window.system)):
+            window.nav_group.button(index).click()
+            assert window.pages.currentWidget() is page
+        assert "Download" in window.network.reading.text()
     finally:
         window.close()
         assert window.worker.wait(8000)

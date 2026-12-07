@@ -8,10 +8,16 @@ from PySide6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPat
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 import pyqtgraph as pg
 
-from ui.formatting import size
-from ui.theme import CORAL, IVORY, SECONDARY, rgba
+from ui.formatting import rate
+from ui.theme import AMBER, CRITICAL, IVORY, NAVY, SECONDARY, rgba
 
 HISTORY_SECONDS = 300
+
+
+def series_color(color, light):
+    if not light:
+        return color
+    return {IVORY: "#554139", AMBER: "#A65336", "#F5A15C": "#995827", "#D88964": "#873C29"}.get(color, color)
 
 
 class History:
@@ -32,7 +38,7 @@ class Sparkline(QWidget):
         super().__init__()
         self.color = color
         self.percent = percent
-        self.setFixedHeight(30)
+        self.setMinimumHeight(30)
         self.samples = []
 
     def set_samples(self, samples):
@@ -45,33 +51,54 @@ class Sparkline(QWidget):
         painter.setPen(QPen(rgba(self.color, .18), 1))
         area = QRectF(self.rect()).adjusted(1, 2, -1, -2)
         painter.drawLine(area.bottomLeft(), area.bottomRight())
-        painter.setPen(QPen(rgba(self.color, .97), 1.6))
+        painter.setPen(QPen(rgba(self.color, .97), 1.7))
         maximum = 100 if self.percent else max(1, max((value or 0 for _, value in self.samples), default=0))
         line = QPainterPath()
-        previous_available = False
+        fill_path = QPainterPath()
+        previous = None
         for age, value in self.samples:
             if value is None:
-                previous_available = False
+                if previous is not None:
+                    fill_path.lineTo(previous.x(), area.bottom())
+                    fill_path.closeSubpath()
+                previous = None
                 continue
             point = QPointF(area.right() + area.width() * age / 60,
                             area.bottom() - area.height() * value / maximum)
-            if previous_available:
+            if previous is not None:
                 line.lineTo(point)
+                fill_path.lineTo(point)
             else:
                 line.moveTo(point)
+                fill_path.moveTo(point.x(), area.bottom())
+                fill_path.lineTo(point)
                 painter.drawPoint(point)
-            previous_available = True
+            previous = point
+        if previous is not None:
+            fill_path.lineTo(previous.x(), area.bottom())
+            fill_path.closeSubpath()
+        gradient = QLinearGradient(0, area.top(), 0, area.bottom())
+        gradient.setColorAt(0, rgba(self.color, .37))
+        gradient.setColorAt(1, rgba(self.color, .02))
+        painter.fillPath(fill_path, gradient)
         painter.drawPath(line)
 
 
-class ThroughputAxis(pg.AxisItem):
+class UtilizationAxis(pg.AxisItem):
     def tickStrings(self, values, scale, spacing):
-        return [f"{size(value)}/s" for value in values]
+        return [f"{value:g}%" for value in values]
+
+
+class ThroughputAxis(pg.AxisItem):
+    units = "decimal"
+
+    def tickStrings(self, values, scale, spacing):
+        return [rate(value, self.units) for value in values]
 
 
 class PerformancePlot(pg.PlotWidget):
     def __init__(self, series, *, percent):
-        axis = pg.AxisItem("left") if percent else ThroughputAxis("left")
+        axis = UtilizationAxis("left") if percent else ThroughputAxis("left")
         super().__init__(background=None, axisItems={"left": axis})
         self.setBackground(QColor(0, 0, 0, 0))
         self.setStyleSheet("background: transparent; border: none;")
@@ -79,31 +106,27 @@ class PerformancePlot(pg.PlotWidget):
         self.viewport().setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, False)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         self.series = series
+        self.units = "decimal"
+        self.light = False
         self.percent = percent
         self.samples = {}
         self.seconds = 60
         self.setMinimumHeight(230)
-        self.setAccessibleName("CPU and memory utilization chart" if percent else "Network throughput chart")
+        names = " and ".join(label for _, label, _ in series)
+        self.setAccessibleName(f"{names} utilization chart" if percent else "Network throughput chart")
         plot = self.getPlotItem()
         plot.setMouseEnabled(x=False, y=False)
         plot.setMenuEnabled(False)
         plot.hideButtons()
         plot.getViewBox().setDefaultPadding(0)
-        plot.setLabel("left", "Utilization (%)" if percent else "Throughput", color=SECONDARY)
-        plot.setLabel("bottom", "Seconds relative to latest sample", color=SECONDARY)
-        plot.getAxis("left").setWidth(83 if not percent else 64)
-        for edge in ("left", "bottom"):
-            axis = plot.getAxis(edge)
-            axis.setTextPen(SECONDARY)
-            axis.setPen(rgba(IVORY, .40))
-        plot.showGrid(x=True, y=True, alpha=.08)
+        plot.showGrid(x=True, y=True, alpha=.09)
         self.curves = {
             key: plot.plot(pen=pg.mkPen(color, width=1.75), connect="finite",
                            antialias=True, fillLevel=0)
             for key, _, color in series
         }
         if percent:
-            for value, shade in ((80, "#F4C37B"), (90, CORAL)):
+            for value, shade in ((80, AMBER), (90, CRITICAL)):
                 marker = pg.InfiniteLine(pos=value, angle=0, pen=pg.mkPen(rgba(shade, .5), width=1))
                 plot.addItem(marker, ignoreBounds=True)
 
@@ -113,6 +136,31 @@ class PerformancePlot(pg.PlotWidget):
         self.scene().sigMouseMoved.connect(self.inspect)
         plot.setXRange(-60, 0, padding=0)
         plot.setYRange(0, 100 if percent else 1, padding=0)
+        self.set_appearance(False)
+
+    def set_units(self, units):
+        self.units = units
+        if not self.percent:
+            axis = self.getPlotItem().getAxis("left")
+            axis.units = units
+            axis.picture = None  # AxisItem caches the tick labels as a QPicture.
+            axis.update()
+
+    def set_appearance(self, light):
+        self.light = light
+        plot = self.getPlotItem()
+        ink = "#514139" if light else SECONDARY
+        plot.setLabel("left", "Utilization (%)" if self.percent else "Throughput", color=ink)
+        plot.setLabel("bottom", "Seconds relative to latest sample", color=ink)
+        plot.getAxis("left").setWidth(66 if self.percent else 112)
+        for edge in ("left", "bottom"):
+            axis = plot.getAxis(edge)
+            axis.setTextPen(ink)
+            axis.setPen(rgba(NAVY if light else IVORY, .42))
+            axis.setTickFont(self.font())
+        self.cursor.setPen(pg.mkPen(rgba(NAVY if light else IVORY, .4)))
+        for key, _, color in self.series:
+            self.curves[key].setPen(pg.mkPen(series_color(color, light), width=1.8))
 
     def refresh(self, histories, now, seconds):
         self.samples = {key: histories[key].recent(now, seconds) for key, _, _ in self.series}
@@ -129,6 +177,7 @@ class PerformancePlot(pg.PlotWidget):
             points = self.samples[key]
             ages = [age for age, _ in points]
             values = [math.nan if value is None else value for _, value in points]
+            color = series_color(color, self.light)
             fill = QLinearGradient(0, 0, 0, maximum)
             fill.setColorAt(0, rgba(color, .015))
             fill.setColorAt(1, rgba(color, .19))
@@ -162,7 +211,7 @@ class PerformancePlot(pg.PlotWidget):
             if value is None:
                 display = "Unavailable"
             else:
-                display = f"{value:.1f}%" if self.percent else f"{size(value)}/s"
+                display = f"{value:.1f}%" if self.percent else rate(value, self.units)
             lines.append(f"{label}  {display}")
         QToolTip.showText(self.mapToGlobal(self.mapFromScene(position)), "\n".join(lines), self)
 

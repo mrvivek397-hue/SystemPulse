@@ -1,5 +1,5 @@
 """Collect system readings away from the GUI event loop."""
-from threading import Event
+from threading import Condition
 import time
 
 from PySide6.QtCore import QThread, Signal
@@ -12,22 +12,39 @@ class MonitoringThread(QThread):
     inventory_updated = Signal(object, object)
     system_updated = Signal(object)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, interval=1.0):
         super().__init__(parent)
-        self.stop_event = Event()
+        self.condition = Condition()
+        self.interval = interval
+        self.stopping = False
 
     def run(self):
         monitor = SystemMonitor()
         self.system_updated.emit(system_information())
-        first_sample = True
-        next_inventory = time.monotonic()
-        while not self.stop_event.wait(1):
+        last_sample = time.monotonic()
+        next_inventory = last_sample
+        while self.wait_for_sample(last_sample):
+            last_sample = time.monotonic()
             self.metrics_updated.emit(monitor.sample())
-            now = time.monotonic()
-            if first_sample or now >= next_inventory:
+            if last_sample >= next_inventory:
                 self.inventory_updated.emit(list_disks(), list_processes())
                 next_inventory = time.monotonic() + 3
-                first_sample = False
+
+    def wait_for_sample(self, last_sample):
+        with self.condition:
+            while not self.stopping:
+                delay = last_sample + self.interval - time.monotonic()
+                if delay <= 0:
+                    return True
+                self.condition.wait(delay)
+            return False
+
+    def set_interval(self, seconds):
+        with self.condition:
+            self.interval = seconds
+            self.condition.notify_all()
 
     def stop(self):
-        self.stop_event.set()
+        with self.condition:
+            self.stopping = True
+            self.condition.notify_all()

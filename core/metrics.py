@@ -72,8 +72,8 @@ class NetworkRates:
         return uploaded / elapsed, downloaded / elapsed
 
 
-def windows_charging_status():
-    """Read the charging flag separately from the AC power connection."""
+def windows_power_status():
+    """Read documented native Windows power fields without requesting privileges."""
     if sys.platform != "win32":
         return None
 
@@ -90,9 +90,28 @@ def windows_charging_status():
     status = PowerStatus()
     if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
         return None
-    if status.battery_flag == 255 or status.battery_flag & 128:
+    return status
+
+
+def read_battery():
+    sensor = getattr(psutil, "sensors_battery", None)
+    battery = read(sensor) if sensor else None
+    native = read(windows_power_status)
+    valid = battery is not None and 0 <= battery.percent <= 100
+    if native is None:
+        return Battery(battery.percent, battery.power_plugged) if valid else None
+
+    flags = native.battery_flag
+    if flags != 255 and flags & 128:  # Windows explicitly reported no system battery.
         return None
-    return bool(status.battery_flag & 8)
+    percent = battery.percent if valid else native.battery_life_percent
+    if not 0 <= percent <= 100:  # 255 means the percentage is unknown.
+        return None
+    plugged = {0: False, 1: True}.get(native.ac_line_status)
+    if plugged is None and valid:
+        plugged = battery.power_plugged
+    charging = None if flags == 255 else bool(flags & 8)
+    return Battery(percent, plugged, charging)
 
 
 class SystemMonitor:
@@ -106,9 +125,6 @@ class SystemMonitor:
         cpu_ready = self.cpu_ready
         self.cpu_ready = cpu is not None
         memory = read(psutil.virtual_memory)
-        battery = read(psutil.sensors_battery) if hasattr(psutil, "sensors_battery") else None
-        if battery is not None and not 0 <= battery.percent <= 100:
-            battery = None
         network = read(psutil.net_io_counters, nowrap=False)
         timestamp = time.monotonic()
         counters = None if network is None else (network.bytes_sent, network.bytes_recv)
@@ -117,7 +133,7 @@ class SystemMonitor:
             timestamp=timestamp,
             cpu=cpu if cpu_ready else None,
             memory=Memory(memory.percent, memory.available, memory.total) if memory else None,
-            battery=Battery(battery.percent, battery.power_plugged, read(windows_charging_status)) if battery else None,
+            battery=read_battery(),
             network=self.network_rates.update(timestamp, counters),
             uptime=uptime,
         )
@@ -153,6 +169,7 @@ def list_processes():
 def system_information():
     return {
         "Computer": platform.node() or None,
+        "Platform": f"{platform.system()} {platform.release()}" if sys.platform == "win32" else platform.system() or None,
         "Operating system": platform.platform() or None,
         "Architecture": platform.machine() or None,
         "Processor": platform.processor() or None,

@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SystemPulse local sign-in database and SQLite sidecars
+credentials.sqlite3
+credentials.sqlite3-*

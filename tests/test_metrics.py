@@ -70,10 +70,12 @@ def test_processes_keep_pid_when_other_details_are_hidden(monkeypatch):
 def test_windows_charging_flag_handles_unknown_and_absent_batteries(monkeypatch):
     from core import metrics
 
-    power = SimpleNamespace(flag=8, success=True)
+    power = SimpleNamespace(flag=8, success=True, percent=82, ac=1)
 
     def get_power_status(pointer):
         pointer._obj.battery_flag = power.flag
+        pointer._obj.battery_life_percent = power.percent
+        pointer._obj.ac_line_status = power.ac
         return power.success
 
     monkeypatch.setattr(metrics.sys, "platform", "win32")
@@ -81,8 +83,18 @@ def test_windows_charging_flag_handles_unknown_and_absent_batteries(monkeypatch)
         kernel32=SimpleNamespace(GetSystemPowerStatus=get_power_status),
     ), raising=False)
 
-    for flag, expected in ((9, True), (1, False), (128, None), (255, None)):
+    monkeypatch.setattr(psutil, "sensors_battery", lambda: None, raising=False)
+    for flag, expected in ((9, True), (1, False), (255, None)):
         power.flag = flag
-        assert metrics.windows_charging_status() is expected
+        assert metrics.read_battery() == metrics.Battery(82, True, expected)
+
+    power.flag = 128
+    assert metrics.read_battery() is None
+    power.flag = 255
+    power.percent = 255
+    assert metrics.read_battery() is None
     power.success = False
-    assert metrics.windows_charging_status() is None
+    assert metrics.read_battery() is None
+    monkeypatch.setattr(psutil, "sensors_battery",
+                        lambda: SimpleNamespace(percent=60, power_plugged=False))
+    assert metrics.read_battery() == metrics.Battery(60, False)
