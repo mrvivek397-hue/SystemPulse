@@ -229,3 +229,4 @@ credentials.sqlite3-*
 # Local Windows build, packaged app and release outputs
 /.venv-build/
 /release/
+!/packaging/SystemPulse.spec
