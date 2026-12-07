@@ -17,7 +17,6 @@ class SignInDialog(QDialog):
         self.failures = 0
         self.setWindowTitle("SystemPulse sign-in")
         self.setMinimumWidth(390)
-        self.setStyleSheet("QDialog { background-color: #17263D; }")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(22, 20, 22, 20)
         layout.setSpacing(12)
@@ -32,7 +31,7 @@ class SignInDialog(QDialog):
         layout.addWidget(self.password)
         layout.addWidget(self.confirm)
         self.message = QLabel()
-        self.message.setStyleSheet("color: #F2A68F;")
+        self.message.setObjectName("signInFeedback")
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)

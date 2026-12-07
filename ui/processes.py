@@ -10,11 +10,18 @@ class ProcessModel(QAbstractTableModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows = ()
+        self.units = "decimal"
 
     def replace(self, rows):
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
+
+    def set_units(self, units):
+        self.units = units
+        if self.rows:
+            self.dataChanged.emit(self.index(0, 2), self.index(len(self.rows) - 1, 2),
+                                  [Qt.ItemDataRole.DisplayRole])
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.rows)
@@ -33,7 +40,7 @@ class ProcessModel(QAbstractTableModel):
         process = self.rows[index.row()]
         column = index.column()
         if role == Qt.ItemDataRole.DisplayRole:
-            return (process.name or "Unavailable", str(process.pid), size(process.resident_memory))[column]
+            return (process.name or "Unavailable", str(process.pid), size(process.resident_memory, self.units))[column]
         if role == Qt.ItemDataRole.UserRole:
             return (
                 (process.name or "").casefold(), process.pid,

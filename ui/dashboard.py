@@ -3,16 +3,16 @@ from time import monotonic
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QBoxLayout, QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from ui.charts import History, PerformancePlot, Sparkline
-from ui.formatting import size, uptime
-from ui.theme import CPU, MEMORY, PEACH, SECONDARY, STORAGE, GlassPanel, icon
+from ui.charts import History, PerformancePlot, Sparkline, series_color
+from ui.formatting import rate, size, uptime
+from ui.theme import AMBER, COPPER, CRITICAL, IVORY, NAVY, ORANGE, SECONDARY, GlassPanel, icon
 
-RESOURCE_SERIES = (("cpu", "CPU", CPU), ("memory", "Memory", MEMORY))
-NETWORK_SERIES = (("download", "Download", PEACH), ("upload", "Upload", "#E8CAAC"))
+RESOURCE_SERIES = (("cpu", "CPU", IVORY), ("memory", "Memory", AMBER))
+NETWORK_SERIES = (("download", "Download", ORANGE), ("upload", "Upload", "#D88964"))
 
 
 def label(text="", *, name=None, muted=False, small=False):
@@ -35,22 +35,25 @@ def symbol(name, color=SECONDARY, pixels=17):
 
 
 class MetricCard(GlassPanel):
-    def __init__(self, name, glyph, color, *, throughput=False):
-        super().__init__()
+    def __init__(self, name, glyph, color, *, throughput=False, feature=False):
+        super().__init__(feature=feature)
+        self.setProperty("feature", feature)
+        self.accent = color
+        self.glyph = glyph
+        self.setMinimumHeight(136)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(17, 15, 17, 12)
+        layout.setContentsMargins(18, 14, 16, 12)
         layout.setSpacing(4)
         header = QHBoxLayout()
-        header.setSpacing(8)
-        header.addWidget(symbol(glyph, color))
-        header.addWidget(label(name, muted=True), 1)
+        header.setSpacing(9)
+        self.glyph_label = symbol(glyph, color, 23)
+        header.addWidget(self.glyph_label)
+        header.addWidget(label(name), 1)
         layout.addLayout(header)
         self.value = label("—", name="networkValue" if throughput else "metricValue")
-        self.value.setStyleSheet(f"color: {color};")
-        self.unit = label("", muted=True, small=True) if throughput else None
+        self.unit = label("", small=True) if throughput else None
         self.detail = label("Waiting for readings", muted=True, small=True)
         self.detail.setWordWrap(True)
-        self.detail.setMinimumHeight(34)
         self.sparkline = Sparkline(color, percent=not throughput)
         readings = QHBoxLayout()
         readings.setSpacing(5)
@@ -58,10 +61,17 @@ class MetricCard(GlassPanel):
         if self.unit is not None:
             readings.addWidget(self.unit, 0, Qt.AlignmentFlag.AlignBaseline)
         readings.addStretch()
-        layout.addLayout(readings)
+        readings.addWidget(self.sparkline, 2)
+        layout.addLayout(readings, 1)
         layout.addWidget(self.detail)
-        layout.addStretch()
-        layout.addWidget(self.sparkline)
+        self.setProperty("warmPanel", True)
+
+    def set_appearance(self, glass, light):
+        super().set_appearance(glass, light)
+        color = NAVY if self.feature else series_color(self.accent, light)
+        self.glyph_label.setPixmap(icon(self.glyph, color).pixmap(QSize(23, 23), self.devicePixelRatioF()))
+        self.sparkline.color = COPPER if self.feature else color
+        self.sparkline.update()
 
     def set_reading(self, value, detail):
         text = value if value is not None else "—"
@@ -76,41 +86,52 @@ class MetricCard(GlassPanel):
 class SystemSummary(GlassPanel):
     def __init__(self):
         super().__init__()
+        self.setProperty("warmPanel", True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 17, 18, 18)
-        layout.setSpacing(14)
-        layout.addWidget(label("System at a glance", name="sectionTitle"))
-        self.name = label("Waiting for system information", muted=True)
-        self.os = label("", muted=True, small=True)
-        for item in (self.name, self.os):
-            item.setWordWrap(True)
-            layout.addWidget(item)
-        self.battery = self.add_stat(layout, "battery", "Battery")
-        self.uptime = self.add_stat(layout, "clock-3", "Uptime")
-        layout.addStretch()
+        layout.setContentsMargins(18, 13, 18, 14)
+        layout.setSpacing(9)
+        identity = QHBoxLayout()
+        identity.addWidget(symbol("monitor", COPPER, 20))
+        self.identity = label("Waiting for system information")
+        self.identity.setWordWrap(True)
+        identity.addWidget(self.identity, 1)
+        layout.addLayout(identity)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: rgba(196, 119, 80, 90);")
+        layout.addWidget(line)
+        stats = QGridLayout()
+        stats.setVerticalSpacing(8)
+        stats.setHorizontalSpacing(16)
+        self.uptime = self.add_stat(stats, 0, 0, "clock-3", "Uptime")
+        self.battery = self.add_stat(stats, 0, 1, "battery", "Battery")
+        self.download = self.add_stat(stats, 1, 0, "arrow-down", "Download")
+        self.upload = self.add_stat(stats, 1, 1, "arrow-up", "Upload")
+        stats.setColumnStretch(0, 1)
+        stats.setColumnStretch(1, 1)
+        layout.addLayout(stats, 1)
 
     @staticmethod
-    def add_stat(layout, glyph, title):
-        row = QHBoxLayout()
-        row.setSpacing(9)
-        row.addWidget(symbol(glyph, PEACH), 0, Qt.AlignmentFlag.AlignTop)
+    def add_stat(grid, row, column, glyph, title):
         content = QVBoxLayout()
-        content.setSpacing(3)
-        content.addWidget(label(title, muted=True, small=True))
-        reading = label("Waiting for reading", name="statusValue")
+        content.setSpacing(2)
+        header = QHBoxLayout()
+        header.setSpacing(6)
+        header.addWidget(symbol(glyph, COPPER))
+        header.addWidget(label(title, muted=True, small=True), 1)
+        content.addLayout(header)
+        reading = label("—", name="statusValue")
         reading.setWordWrap(True)
         content.addWidget(reading)
-        row.addLayout(content, 1)
-        layout.addLayout(row)
+        grid.addLayout(content, row, column)
         return reading
 
     def set_information(self, information):
-        self.name.setText(information.get("Computer") or "Computer name unavailable")
-        os = information.get("Operating system") or "Operating system unavailable"
-        architecture = information.get("Architecture")
-        self.os.setText(f"{os} · {architecture}" if architecture else os)
+        identity = (information.get("Platform") or information.get("Operating system"),
+                    information.get("Computer"), information.get("Processor") or information.get("Architecture"))
+        self.identity.setText("  ·  ".join(value for value in identity if value) or "System information unavailable")
 
-    def update_status(self, sample):
+    def update_status(self, sample, units):
         battery = sample.battery
         if battery is None:
             self.battery.setText("Unavailable")
@@ -121,7 +142,11 @@ class SystemSummary(GlassPanel):
                 status = "Charging"
             elif battery.charging is False and battery.plugged_in:
                 status = "Plugged in · not charging"
-            self.battery.setText(f"{battery.percent:.0f}% · {status}")
+            percentage = "Percentage unavailable" if battery.percent is None else f"{battery.percent:.0f}%"
+            self.battery.setText(f"{percentage} · {status}")
+        sent, received = sample.network or (None, None)
+        self.download.setText(rate(received, units))
+        self.upload.setText(rate(sent, units))
         self.uptime.setText(uptime(sample.uptime))
 
 
@@ -130,19 +155,28 @@ class ChartPanel(GlassPanel):
         super().__init__()
         self.seconds = 60
         self.on_change = on_change
-        self.setMinimumWidth(340)
+        self.light = False
+        self.latest = {}
+        self.units = "decimal"
+        self.setProperty("warmPanel", True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 14, 16, 12)
         layout.setSpacing(7)
 
-        self.title = label("Performance history", name="sectionTitle")
-        layout.addWidget(self.title)
-        controls = QHBoxLayout()
-        controls.setSpacing(4)
-        self.views = self.add_choices(controls, (("CPU && memory", 0), ("Network", 1)), self.change_view)
-        controls.addStretch()
-        self.ranges = self.add_choices(controls, (("60 sec", 60), ("5 min", 300)), self.change_range)
-        layout.addLayout(controls)
+        self.header = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.header.addWidget(label("System Activity", name="sectionTitle"), 1)
+        self.controls = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.controls.setSpacing(4)
+        views = QHBoxLayout()
+        self.views = self.add_choices(views, (("CPU && memory", 0), ("Network", 1)), self.change_view)
+        views.addStretch()
+        self.controls.addLayout(views)
+        ranges = QHBoxLayout()
+        self.ranges = self.add_choices(ranges, (("60 seconds", 60), ("5 minutes", 300)), self.change_range)
+        ranges.addStretch()
+        self.controls.addLayout(ranges)
+        self.header.addLayout(self.controls)
+        layout.addLayout(self.header)
 
         self.plot_pages = QStackedWidget()
         self.plot_pages.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
@@ -171,11 +205,34 @@ class ChartPanel(GlassPanel):
 
     def update_legend(self, index):
         series = RESOURCE_SERIES if index == 0 else NETWORK_SERIES
-        items = [f'<span style="color:{color}">●</span> {name}' for _, name, color in series]
+        items = []
+        for key, name, color in series:
+            value = self.latest.get(key)
+            rendered = "—" if value is None else f"{value:.1f}%" if index == 0 else rate(value, self.units)
+            items.append(f'<span style="color:{series_color(color, self.light)}">●</span> {name} {rendered}')
         if index == 0:
-            items.extend(['<span style="color:#F4C37B">—</span> 80% high',
-                          '<span style="color:#FF786E">—</span> 90% critical'])
+            items.extend([f'<span style="color:{series_color(AMBER, self.light)}">—</span> 80% high',
+                          f'<span style="color:{CRITICAL}">—</span> 90% critical'])
         self.legend.setText("&nbsp;&nbsp;&nbsp; ".join(items))
+
+    def reflow(self):
+        row_width = sum(button.sizeHint().width() for group in (self.views, self.ranges)
+                        for button in group.buttons()) + 56
+        self.header.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < row_width + 195
+                                 else QBoxLayout.Direction.LeftToRight)
+        self.controls.setDirection(QBoxLayout.Direction.TopToBottom if self.width() < row_width
+                                   else QBoxLayout.Direction.LeftToRight)
+
+    def resizeEvent(self, event):
+        self.reflow()
+        super().resizeEvent(event)
+
+    def set_appearance(self, glass, light):
+        super().set_appearance(glass, light)
+        self.light = light
+        for plot in (self.resource_plot, self.network_plot):
+            plot.set_appearance(light)
+        self.update_legend(self.plot_pages.currentIndex())
 
     def change_view(self, index):
         self.plot_pages.setCurrentIndex(index)
@@ -187,7 +244,9 @@ class ChartPanel(GlassPanel):
         self.on_change()
 
     def refresh(self, histories, now):
+        self.latest = {key: history.samples[-1][1] for key, history in histories.items() if history.samples}
         self.plot_pages.currentWidget().refresh(histories, now, self.seconds)
+        self.update_legend(self.plot_pages.currentIndex())
 
 
 class Dashboard(QWidget):
@@ -195,28 +254,46 @@ class Dashboard(QWidget):
         super().__init__()
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.latest_timestamp = None
+        self.latest_sample = None
+        self.disks = None
+        self.units = "decimal"
         self.histories = {key: History() for key in ("cpu", "memory", "storage", "download", "upload")}
         self.layout_mode = None
         self.layout = QVBoxLayout(self)
         self.layout.setContentsMargins(1, 0, 1, 2)
         self.layout.setSpacing(15)
-        self.hero = label("Your system, in real time.", name="hero")
+        self.hero_area = QWidget()
+        intro = QVBoxLayout(self.hero_area)
+        intro.setContentsMargins(9, 2, 8, 0)
+        intro.setSpacing(9)
+        self.hero = label("Your system,\nin real time.", name="hero")
         self.hero.setWordWrap(True)
-        self.layout.addWidget(self.hero)
+        self.hero.setAccessibleName("Your system, in real time.")
+        intro.addWidget(self.hero)
+        subtitle = label("Live system performance, resources and health.", muted=True)
+        subtitle.setWordWrap(True)
+        intro.addWidget(subtitle)
+        intro.addStretch()
+        self.accent_line = QFrame()
+        self.accent_line.setFixedSize(88, 4)
+        self.accent_line.setStyleSheet("background: #F5A15C; border-radius: 2px;")
+        intro.addWidget(self.accent_line)
+        intro.addSpacing(5)
+        self.top_grid = QGridLayout()
+        self.top_grid.setSpacing(14)
+        self.layout.addLayout(self.top_grid)
+        self.summary = SystemSummary()
         self.card_grid = QGridLayout()
         self.card_grid.setSpacing(12)
         self.layout.addLayout(self.card_grid)
         self.cards = {
-            "cpu": MetricCard("CPU usage", "cpu", CPU),
-            "memory": MetricCard("Memory", "memory-stick", MEMORY),
-            "storage": MetricCard("Storage", "hard-drive", STORAGE),
-            "download": MetricCard("Network", "arrow-down-up", PEACH, throughput=True),
+            "cpu": MetricCard("CPU usage", "cpu", IVORY, feature=True),
+            "memory": MetricCard("Memory", "memory-stick", AMBER),
+            "storage": MetricCard("Storage", "hard-drive", AMBER),
+            "download": MetricCard("Network", "wifi", ORANGE, throughput=True),
         }
-        self.lower_grid = QGridLayout()
-        self.lower_grid.setSpacing(12)
-        self.layout.addLayout(self.lower_grid, 1)
         self.chart = ChartPanel(self.refresh_plot)
-        self.summary = SystemSummary()
+        self.layout.addWidget(self.chart, 1)
         self.set_layout_mode(False, False)
 
     def set_layout_mode(self, compact_cards, compact_panels):
@@ -233,17 +310,22 @@ class Dashboard(QWidget):
             self.card_grid.addWidget(card, index // columns, index % columns)
         for column in range(4):
             self.card_grid.setColumnStretch(column, int(column < columns))
-        self.lower_grid.addWidget(self.chart, 0, 0)
-        self.lower_grid.addWidget(self.summary, 1 if compact_panels else 0, 0 if compact_panels else 1)
-        self.lower_grid.setColumnStretch(0, 3)
-        self.lower_grid.setColumnStretch(1, int(not compact_panels))
+        self.hero_area.setMinimumHeight(194 if not compact_panels else 0)
+        self.top_grid.addWidget(self.hero_area, 0, 0)
+        self.top_grid.addWidget(self.summary, 1 if compact_panels else 0, 0 if compact_panels else 1)
+        self.top_grid.setColumnStretch(0, 1)
+        self.top_grid.setColumnStretch(1, int(not compact_panels))
+
+    def reflow(self):
+        large_text = max(0, self.font().pixelSize() - 14)
+        self.set_layout_mode(self.width() < 880 + 16 * large_text, self.width() < 710 + 8 * large_text)
 
     def resizeEvent(self, event):
-        width = event.size().width()
-        self.set_layout_mode(width < 840, width < 745)
+        self.reflow()
         super().resizeEvent(event)
 
     def update_metrics(self, sample):
+        self.latest_sample = sample
         self.latest_timestamp = sample.timestamp
         memory = sample.memory
         sent, received = sample.network if sample.network is not None else (None, None)
@@ -253,30 +335,49 @@ class Dashboard(QWidget):
         }
         for key, value in readings.items():
             self.histories[key].append(sample.timestamp, value)
+        self.render_metrics()
+        if self.isVisible():
+            self.refresh_plot()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.refresh_plot()
+
+    def render_metrics(self):
+        sample = self.latest_sample
+        if sample is None:
+            return
+        memory = sample.memory
+        sent, received = sample.network or (None, None)
         self.cards["cpu"].set_reading(
             None if sample.cpu is None else f"{sample.cpu:.1f}%",
             "Overall utilization" if sample.cpu is not None else "CPU reading unavailable",
         )
         self.cards["memory"].set_reading(
             f"{memory.percent:.1f}%" if memory else None,
-            f"{size(memory.available)} of {size(memory.total)} free" if memory else "Memory reading unavailable",
+            f"{size(memory.available, self.units)} of {size(memory.total, self.units)} free" if memory else "Memory reading unavailable",
         )
         self.cards["download"].set_reading(
-            f"{size(received)}/s" if received is not None else None,
-            f"Download · Upload {size(sent)}/s" if sent is not None else "Waiting for consecutive readings",
+            rate(received, self.units) if received is not None else None,
+            f"Download · Upload {rate(sent, self.units)}" if sent is not None else "Waiting for consecutive readings",
         )
-        self.summary.update_status(sample)
-        self.refresh_plot()
+        self.summary.update_status(sample, self.units)
 
     def update_disks(self, disks):
+        self.disks = disks
+        self.render_disks(record=True)
+
+    def render_disks(self, record=False):
+        disks = self.disks
         readable = [disk for disk in (disks or ()) if disk.used is not None and disk.total]
         total = sum(disk.total for disk in readable)
         used = sum(disk.used for disk in readable)
         percent = 100 * used / total if total else None
-        self.histories["storage"].append(monotonic(), percent)
+        if record:
+            self.histories["storage"].append(monotonic(), percent)
         detail = "No readable local volumes"
         if readable:
-            detail = f"{size(used)} of {size(total)}"
+            detail = f"{size(used, self.units)} of {size(total, self.units)}"
             if len(readable) < len(disks):
                 detail += " · readable only"
         elif disks is None:
@@ -284,6 +385,15 @@ class Dashboard(QWidget):
         card = self.cards["storage"]
         card.set_reading(f"{percent:.1f}%" if percent is not None else None, detail)
         card.sparkline.set_samples(self.histories["storage"].recent(monotonic(), 60))
+
+    def set_units(self, units):
+        self.units = units
+        self.chart.units = units
+        self.chart.network_plot.set_units(units)
+        self.render_metrics()
+        if self.disks is not None:
+            self.render_disks()
+        self.refresh_plot()
 
     def refresh_plot(self):
         if self.latest_timestamp is None:
