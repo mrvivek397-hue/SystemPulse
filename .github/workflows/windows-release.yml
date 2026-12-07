@@ -1,0 +1,49 @@
+name: Windows release packages
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-release:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v6
+      - name: Set up x64 Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Locate Inno Setup
+        shell: pwsh
+        run: |
+          $candidate = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $candidate)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+          }
+      - name: Build, test, and package
+        shell: pwsh
+        run: ./scripts/Build-Windows.ps1 -PythonExecutable (Get-Command python).Source
+      - name: Check installation and uninstall
+        shell: pwsh
+        run: |
+          $version = python -c 'from core.version import VERSION; print(VERSION)'
+          if ($LASTEXITCODE -ne 0) { throw 'Version lookup failed.' }
+          ./scripts/Test-WindowsInstaller.ps1 -Version $version
+      - name: Upload release candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: SystemPulse-Windows-x64
+          path: |
+            release/SystemPulse-Setup-v*.exe
+            release/SystemPulse-Portable-v*.zip
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
