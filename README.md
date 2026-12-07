@@ -47,7 +47,13 @@ Manrope is bundled in regular and semibold weights under the [SIL Open Font Lice
 
 ## Authentication and data flow
 
-SystemPulse is a local desktop app. It has no authentication components, accounts, server requests, credentials, or tokens. The background worker calls the operating system through psutil and the Windows power-status API, then passes the readings to the window through Qt signals. The app keeps a short graph history in memory and sends no telemetry. Reading network statistics does not require making a network request.
+On first launch, create and confirm a SystemPulse passphrase of 12–128 characters. Use it again each time you open the application. Choose a passphrase you use only for SystemPulse.
+
+Sign-in works offline. SystemPulse stores a randomly salted scrypt verifier in a SQLite file named `credentials.sqlite3` in its per-user local application data folder. It does not store the original passphrase or use accounts, access tokens, or server requests. Repeated incorrect attempts cause a short wait in the current sign-in window.
+
+The sign-in screen protects access through the app interface. Anyone who can modify files under the same Windows profile can reset it. If you forget the passphrase, close SystemPulse and rename its `credentials.sqlite3` file in the app's local data folder (typically `%LOCALAPPDATA%\SystemPulse\SystemPulse`). The next launch will let you create a new passphrase.
+
+After sign-in, the background worker calls the operating system through psutil and the Windows power-status API, then passes the readings to the window through Qt signals. The app keeps a short graph history in memory and sends no telemetry.
 
 ## Run the tests
 
