@@ -1,10 +1,8 @@
-import os
 import time
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
 
 from core.metrics import Process
 from ui.charts import History
@@ -15,11 +13,9 @@ from ui.window import COLLAPSED_WIDTH, EXPANDED_WIDTH, MainWindow
 
 
 @pytest.fixture(scope="module")
-def app():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    application = QApplication.instance() or QApplication([])
-    apply_theme(application)
-    return application
+def app(qt_app):
+    apply_theme(qt_app)
+    return qt_app
 
 
 def test_process_filter_and_numeric_sort(app):
