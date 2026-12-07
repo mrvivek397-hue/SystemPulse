@@ -1,266 +1,265 @@
-from collections import deque
-import math
-
-from PySide6.QtCore import QEasingCurve, Qt, QVariantAnimation
+"""Main window, navigation and appearance preferences."""
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, QSize, Qt, QVariantAnimation
+from PySide6.QtGui import QIcon, QAction
 from PySide6.QtWidgets import (
-    QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-    QMainWindow, QPushButton, QStackedWidget, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QBoxLayout, QButtonGroup, QGraphicsOpacityEffect, QHBoxLayout, QMainWindow, QMenu,
+    QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-import pyqtgraph as pg
-
-from ui.formatting import size, uptime
+from ui.dashboard import Dashboard, label
+from ui.pages import StoragePage, SystemPage
 from ui.processes import ProcessesPage
+from ui.theme import ASSETS, PEACH, GlassBackground, GlassPanel, icon
 from ui.worker import MonitoringThread
 
-
-class MetricCard(QFrame):
-    def __init__(self, name):
-        super().__init__()
-        self.setObjectName("card")
-        layout = QVBoxLayout(self)
-        label = QLabel(name)
-        label.setProperty("muted", True)
-        self.value = QLabel("—")
-        self.value.setObjectName("metricValue")
-        self.detail = QLabel("Collecting…")
-        self.detail.setProperty("muted", True)
-        self.detail.setWordWrap(True)
-        layout.addWidget(label)
-        layout.addWidget(self.value)
-        layout.addWidget(self.detail)
-
-    def update_value(self, value, detail=""):
-        self.value.setText(value)
-        self.detail.setText(detail)
-
-
-class PerformanceGraph(pg.PlotWidget):
-    def __init__(self, title, color):
-        super().__init__(background="#20252a")
-        self.setMinimumHeight(200)
-        self.setAccessibleName(title)
-        plot = self.getPlotItem()
-        plot.setTitle(title, color="#e6ece9", size="12pt")
-        plot.setLabel("bottom", "Seconds ago", color="#aab7b1")
-        plot.setLabel("left", "Usage", units="%", color="#aab7b1")
-        plot.setMouseEnabled(x=False, y=False)
-        plot.setMenuEnabled(False)
-        plot.hideButtons()
-        plot.setRange(xRange=(0, 60), yRange=(0, 100), padding=0)
-        plot.invertX(True)
-        plot.showGrid(x=True, y=True, alpha=0.16)
-        for side in ("left", "bottom"):
-            plot.getAxis(side).setTextPen("#aab7b1")
-        self.curve = plot.plot(pen=pg.mkPen(color, width=2), connect="finite")
-        self.history = deque()
-
-    def append(self, timestamp, value):
-        self.history.append((timestamp, math.nan if value is None else value))
-        while self.history[0][0] < timestamp - 60:
-            self.history.popleft()
-        self.curve.setData(
-            [timestamp - sample_time for sample_time, _ in self.history],
-            [reading for _, reading in self.history],
-        )
-
-
-class Dashboard(QWidget):
-    def __init__(self):
-        super().__init__()
-        layout = QGridLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        names = ("CPU usage", "Memory usage", "Battery", "Download", "Upload", "Uptime")
-        self.cards = [MetricCard(name) for name in names]
-        for index, card in enumerate(self.cards):
-            layout.addWidget(card, index // 3, index % 3)
-        for column in range(3):
-            layout.setColumnStretch(column, 1)
-        self.cpu_graph = PerformanceGraph("CPU history", "#39dca0")
-        self.ram_graph = PerformanceGraph("Memory history", "#8de4c5")
-        layout.addWidget(self.cpu_graph, 2, 0, 1, 3)
-        layout.addWidget(self.ram_graph, 3, 0, 1, 3)
-        layout.setRowStretch(2, 1)
-        layout.setRowStretch(3, 1)
-
-    def update_metrics(self, sample):
-        cpu, memory, battery, download, upload, elapsed = self.cards
-        cpu.update_value(f"{sample.cpu:.1f}%" if sample.cpu is not None else "Unavailable", "Overall utilization")
-        if sample.memory is None:
-            memory.update_value("Unavailable")
-        else:
-            memory.update_value(f"{sample.memory.percent:.1f}%",
-                                f"{size(sample.memory.available)} of {size(sample.memory.total)} available")
-        if sample.battery is None:
-            battery.update_value("Unavailable", "No battery data from the operating system")
-        else:
-            power = {True: "Plugged in", False: "On battery", None: "Power status unavailable"}
-            status = power[sample.battery.plugged_in]
-            if sample.battery.charging:
-                status = "Charging"
-            elif sample.battery.charging is False and sample.battery.plugged_in:
-                status = "Plugged in · not charging"
-            battery.update_value(f"{sample.battery.percent:.0f}%", status)
-        if sample.network is None:
-            download.update_value("Unavailable", "Waiting for consecutive readings")
-            upload.update_value("Unavailable", "Waiting for consecutive readings")
-        else:
-            sent, received = sample.network
-            download.update_value(f"{size(received)}/s", "Across network interfaces")
-            upload.update_value(f"{size(sent)}/s", "Across network interfaces")
-        elapsed.update_value(uptime(sample.uptime), "Since the last system boot")
-        self.cpu_graph.append(sample.timestamp, sample.cpu)
-        self.ram_graph.append(sample.timestamp, sample.memory.percent if sample.memory else None)
-
-
-class StoragePage(QWidget):
-    def __init__(self):
-        super().__init__()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.status = QLabel("Collecting volumes…")
-        self.status.setProperty("muted", True)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(("Volume", "Filesystem", "Used", "Capacity"))
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setAlternatingRowColors(True)
-        self.table.verticalHeader().hide()
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(self.table)
-        layout.addWidget(self.status)
-
-    def update_disks(self, disks):
-        self.table.setRowCount(len(disks or ()))
-        for row, disk in enumerate(disks or ()):
-            values = (disk.mount, disk.filesystem or "Unavailable", size(disk.used), size(disk.total))
-            for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(value))
-        if disks is None:
-            self.status.setText("Volume list unavailable")
-        elif not disks:
-            self.status.setText("No local volumes reported")
-        else:
-            self.status.setText(f"{len(disks):,} local volumes")
-
-
-class SystemPage(QWidget):
-    def __init__(self):
-        super().__init__()
-        self.details = QLabel("Collecting system information…")
-        self.details.setWordWrap(True)
-        self.details.setTextFormat(Qt.TextFormat.PlainText)
-        self.details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.details)
-        layout.addStretch()
-
-    def update_information(self, information):
-        self.details.setText("\n\n".join(
-            f"{name}  ·  {value if value is not None else 'Unavailable'}"
-            for name, value in information.items()
-        ))
+EXPANDED_WIDTH = 202
+COLLAPSED_WIDTH = 66
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, settings=None):
         super().__init__()
         self.setWindowTitle("SystemPulse")
-        self.setMinimumSize(795, 710)
-        self.resize(1080, 820)
+        self.setMinimumSize(650, 515)
+        self.resize(1280, 800)
         self.closing = False
-        shell = QWidget()
-        self.setCentralWidget(shell)
-        layout = QHBoxLayout(shell)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        self.preferences = settings if settings is not None else QSettings("SystemPulse", "SystemPulse")
+        self.glass_enabled = self.preferences.value("appearance/glass", True, type=bool)
+        self.reduced_motion = self.preferences.value("appearance/reducedMotion", False, type=bool)
+        self.collapsed = False
+        self.preferred_collapsed = False
+        self.narrow = False
+        self.background = GlassBackground()
+        self.setCentralWidget(self.background)
+        shell = QHBoxLayout(self.background)
+        shell.setContentsMargins(16, 16, 16, 16)
+        shell.setSpacing(17)
 
-        sidebar = QFrame()
-        sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(176)
-        navigation = QVBoxLayout(sidebar)
-        navigation.setContentsMargins(12, 18, 12, 18)
-        navigation.setSpacing(8)
-        toggle = QPushButton("☰   SystemPulse")
-        toggle.setAccessibleName("Collapse sidebar")
-        navigation.addWidget(toggle)
+        self.sidebar = GlassPanel(rail=True)
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(EXPANDED_WIDTH)
+        navigation = QVBoxLayout(self.sidebar)
+        navigation.setContentsMargins(10, 13, 10, 12)
+        navigation.setSpacing(7)
+        self.brand_row = QHBoxLayout()
+        self.brand_row.setSpacing(7)
+        self.logo = label()
+        self.logo.setPixmap(QIcon(str(ASSETS / "systempulse.svg")).pixmap(QSize(34, 34), self.devicePixelRatioF()))
+        self.logo.setFixedSize(34, 34)
+        self.logo.setAccessibleName("SystemPulse")
+        self.brand = label("SystemPulse", name="brand")
+        self.brand_row.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.brand_row.addWidget(self.brand, 1)
+        self.collapse_button = QPushButton()
+        self.collapse_button.setObjectName("collapseSidebar")
+        self.collapse_button.setFixedWidth(30)
+        self.collapse_button.setIcon(icon("panel-left-close"))
+        self.collapse_button.setIconSize(QSize(17, 17))
+        self.collapse_button.setAccessibleName("Collapse sidebar")
+        self.collapse_button.setToolTip("Collapse sidebar")
+        self.collapse_button.setStyleSheet("padding: 2px;")
+        self.brand_row.addWidget(self.collapse_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        navigation.addLayout(self.brand_row)
+        navigation.addSpacing(17)
 
-        content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(22, 18, 22, 20)
-        content_layout.setSpacing(12)
-        self.heading = QLabel("Dashboard")
-        self.heading.setObjectName("heading")
+        self.content = QWidget()
+        content_layout = QVBoxLayout(self.content)
+        content_layout.setContentsMargins(1, 5, 0, 0)
+        content_layout.setSpacing(10)
+        header = QHBoxLayout()
+        self.heading = label("Dashboard", name="pageTitle")
+        header.addWidget(self.heading)
+        header.addStretch()
+        self.live = label("Waiting for readings", small=True, muted=True)
+        header.addWidget(self.live)
+        content_layout.addLayout(header)
         self.pages = QStackedWidget()
-        content_layout.addWidget(self.heading)
         content_layout.addWidget(self.pages, 1)
-        layout.addWidget(sidebar)
-        layout.addWidget(content, 1)
+        shell.addWidget(self.sidebar)
+        shell.addWidget(self.content, 1)
 
         self.dashboard = Dashboard()
+        self.dashboard_scroll = QScrollArea()
+        self.dashboard_scroll.setWidgetResizable(True)
+        self.dashboard_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.dashboard_scroll.viewport().setObjectName("scrollViewport")
+        self.dashboard_scroll.setWidget(self.dashboard)
+        self.dashboard.setAutoFillBackground(False)
+        self.dashboard_scroll.viewport().setAutoFillBackground(False)
         self.processes = ProcessesPage()
         self.storage = StoragePage()
         self.system = SystemPage()
-        sections = (
-            ("Dashboard", self.style().StandardPixmap.SP_ComputerIcon, self.dashboard),
-            ("Processes", self.style().StandardPixmap.SP_FileDialogDetailedView, self.processes),
-            ("Storage", self.style().StandardPixmap.SP_DriveHDIcon, self.storage),
-            ("System", self.style().StandardPixmap.SP_MessageBoxInformation, self.system),
+        self.sections = (
+            ("Dashboard", "layout-dashboard", self.dashboard_scroll),
+            ("Processes", "list-tree", self.processes),
+            ("Storage", "hard-drive", self.storage),
+            ("System", "monitor", self.system),
         )
-        group = QButtonGroup(self)
-        buttons = []
-        for index, (name, icon, page) in enumerate(sections):
-            button = QPushButton(name)
-            button.setIcon(self.style().standardIcon(icon))
-            button.setAccessibleName(name)
-            button.setToolTip(name)
+        self.nav_group = QButtonGroup(self)
+        for index, (name, glyph, page) in enumerate(self.sections):
+            button = self.navigation_button(name, glyph)
             button.setCheckable(True)
+            button.setChecked(index == 0)
             navigation.addWidget(button)
-            group.addButton(button, index)
-            buttons.append(button)
+            self.nav_group.addButton(button, index)
             self.pages.addWidget(page)
-        buttons[0].setChecked(True)
+        self.nav_group.idClicked.connect(self.change_page)
         navigation.addStretch()
-        group.idClicked.connect(self.pages.setCurrentIndex)
-        self.pages.currentChanged.connect(lambda index: self.heading.setText(sections[index][0]))
+
+        self.settings_button = self.navigation_button("Appearance", "settings")
+        navigation.addWidget(self.settings_button)
+        menu = QMenu(self.settings_button)
+        self.glass_action = QAction("Glass effects", self, checkable=True, checked=self.glass_enabled)
+        self.motion_action = QAction("Reduce motion", self, checkable=True, checked=self.reduced_motion)
+        menu.addActions([self.glass_action, self.motion_action])
+        self.settings_button.clicked.connect(lambda: menu.popup(
+            self.settings_button.mapToGlobal(self.settings_button.rect().bottomLeft())))
+        self.glass_action.toggled.connect(self.set_glass)
+        self.motion_action.toggled.connect(self.set_reduced_motion)
 
         self.sidebar_animation = QVariantAnimation(self)
-        self.sidebar_animation.valueChanged.connect(sidebar.setFixedWidth)
-        self.sidebar_animation.setDuration(170)
+        self.sidebar_animation.setDuration(175)
         self.sidebar_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.sidebar_animation.valueChanged.connect(self.sidebar.setFixedWidth)
+        self.sidebar_animation.finished.connect(self.apply_sidebar_labels)
+        self.collapse_button.clicked.connect(self.toggle_sidebar)
+        self.transition = QPropertyAnimation(self)
+        self.transition.setDuration(175)
+        self.transition.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.transition.finished.connect(self.clear_transition)
+        self.transition_target = None
 
-        def restore_navigation_labels():
-            if not toggle.isChecked():
-                for button, section in zip(buttons, sections):
-                    button.setText(section[0])
-
-        self.sidebar_animation.finished.connect(restore_navigation_labels)
-
-        def toggle_sidebar(collapsed):
-            self.sidebar_animation.stop()
-            toggle.setText("☰" if collapsed else "☰   SystemPulse")
-            toggle.setAccessibleName("Expand sidebar" if collapsed else "Collapse sidebar")
-            if collapsed:
-                for button in buttons:
-                    button.setText("")
-            self.sidebar_animation.setStartValue(sidebar.width())
-            self.sidebar_animation.setEndValue(60 if collapsed else 176)
-            self.sidebar_animation.start()
-
-        toggle.setCheckable(True)
-        toggle.toggled.connect(toggle_sidebar)
+        self.set_glass(self.glass_enabled)
+        self.nav_group.button(0).setFocus()
+        self.change_page(0, animate=False)
         self.worker = MonitoringThread(self)
-        self.worker.metrics_updated.connect(self.dashboard.update_metrics)
+        self.worker.metrics_updated.connect(self.update_metrics)
         self.worker.inventory_updated.connect(self.update_inventory)
-        self.worker.system_updated.connect(self.system.update_information)
+        self.worker.system_updated.connect(self.update_information)
         self.worker.finished.connect(self.close_after_sampling)
         self.worker.start()
 
+    @staticmethod
+    def navigation_button(name, glyph):
+        button = QPushButton(name)
+        button.setProperty("nav", True)
+        button.setProperty("glyph", glyph)
+        button.setIcon(icon(glyph))
+        button.setIconSize(QSize(18, 18))
+        button.setAccessibleName(name)
+        button.setToolTip(name)
+        return button
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self.property("startupPlayed"):
+            self.setProperty("startupPlayed", True)
+            self.fade(self.content, .68)
+
+    def change_page(self, index, animate=True):
+        name, _, page = self.sections[index]
+        changed = self.pages.currentWidget() is not page
+        self.pages.setCurrentIndex(index)
+        self.heading.setText(name)
+        self.heading.setVisible(index != 0)
+        for button in self.nav_group.buttons():
+            active = self.nav_group.id(button) == index
+            button.setChecked(active)
+            button.setIcon(icon(button.property("glyph"), PEACH) if active else icon(button.property("glyph")))
+        if animate and changed:
+            self.fade(page, .78)
+
+    def fade(self, target, start):
+        if self.reduced_motion:
+            return
+        self.clear_transition()
+        effect = QGraphicsOpacityEffect(target)
+        effect.setOpacity(start)
+        target.setGraphicsEffect(effect)
+        self.transition_target = target
+        self.transition.setTargetObject(effect)
+        self.transition.setPropertyName(b"opacity")
+        self.transition.setStartValue(start)
+        self.transition.setEndValue(1.0)
+        self.transition.start()
+
+    def clear_transition(self):
+        self.transition.stop()
+        self.transition.setTargetObject(None)
+        if self.transition_target is not None:
+            self.transition_target.setGraphicsEffect(None)
+            self.transition_target = None
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        narrow = event.size().width() < 760
+        if hasattr(self, "sidebar_animation") and self.narrow != narrow:
+            self.narrow = narrow
+            self.set_sidebar(narrow or self.preferred_collapsed, animate=False)
+
+    def toggle_sidebar(self):
+        collapsed = not self.collapsed
+        if not self.narrow:
+            self.preferred_collapsed = collapsed
+        self.set_sidebar(collapsed)
+
+    def set_sidebar(self, collapsed, animate=True):
+        self.collapsed = collapsed
+        self.sidebar_animation.stop()
+        width = COLLAPSED_WIDTH if self.collapsed else EXPANDED_WIDTH
+        if self.collapsed:
+            self.apply_sidebar_labels()
+        if self.reduced_motion or not animate:
+            self.sidebar.setFixedWidth(width)
+            self.apply_sidebar_labels()
+        else:
+            self.sidebar_animation.setStartValue(self.sidebar.width())
+            self.sidebar_animation.setEndValue(width)
+            self.sidebar_animation.start()
+
+    def apply_sidebar_labels(self):
+        self.brand.setVisible(not self.collapsed)
+        direction = QBoxLayout.Direction.TopToBottom if self.collapsed else QBoxLayout.Direction.LeftToRight
+        self.brand_row.setDirection(direction)
+        for button in (*self.nav_group.buttons(), self.settings_button):
+            button.setText("" if self.collapsed else button.accessibleName())
+            button.setProperty("collapsed", self.collapsed)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        action = "Expand sidebar" if self.collapsed else "Collapse sidebar"
+        self.collapse_button.setIcon(icon("panel-left" if self.collapsed else "panel-left-close"))
+        self.collapse_button.setAccessibleName(action)
+        self.collapse_button.setToolTip(action)
+
+    def set_glass(self, enabled):
+        self.glass_enabled = enabled
+        self.preferences.setValue("appearance/glass", enabled)
+        self.background.set_glass(enabled)
+        for panel in self.findChildren(GlassPanel):
+            panel.set_glass(enabled)
+
+    def set_reduced_motion(self, enabled):
+        self.reduced_motion = enabled
+        self.preferences.setValue("appearance/reducedMotion", enabled)
+        if enabled:
+            self.clear_transition()
+            self.sidebar_animation.stop()
+            self.sidebar.setFixedWidth(COLLAPSED_WIDTH if self.collapsed else EXPANDED_WIDTH)
+            self.apply_sidebar_labels()
+
+    def update_metrics(self, sample):
+        self.dashboard.update_metrics(sample)
+        if not self.closing:
+            self.live.setText("Live system readings")
+
     def update_inventory(self, disks, processes):
         self.storage.update_disks(disks)
+        self.dashboard.update_disks(disks)
         self.processes.update_processes(processes)
+
+    def update_information(self, information):
+        self.system.update_information(information)
+        self.dashboard.summary.set_information(information)
 
     def close_after_sampling(self):
         if self.closing:
@@ -270,7 +269,7 @@ class MainWindow(QMainWindow):
         if self.worker.isRunning():
             self.closing = True
             self.worker.stop()
-            self.heading.setText("Closing…")
+            self.live.setText("Closing…")
             event.ignore()
         else:
             super().closeEvent(event)
